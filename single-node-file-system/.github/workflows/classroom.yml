@@ -1,0 +1,101 @@
+name: Autograding Tests
+on:
+  - push
+  - workflow_dispatch
+
+permissions:
+  checks: write
+  actions: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  run-autograding-tests:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-classroom[bot]'
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Docker Image
+        run: docker build -t fs .
+        continue-on-error: true
+
+      - name: Verify Shell Binary
+        run: |
+          docker inspect fs --format='{{json .Config.Cmd}}' | grep -q "fs_shell" || \
+          docker inspect fs --format='{{json .Config.Entrypoint}}' | grep -q "fs_shell" || \
+          (echo "Docker image does not appear to run the fs_shell binary. Check your Dockerfile CMD." && exit 1)
+        continue-on-error: true
+
+      - name: "Test: Format and Mount"
+        id: format-mount
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Format and Mount
+          command: |
+            docker inspect fs --format='{{json .Config.Cmd}}' | grep -q "fs_shell" || \
+            docker inspect fs --format='{{json .Config.Entrypoint}}' | grep -q "fs_shell" || exit 1
+            output=$(printf "format\nls /\n" | docker run -i fs ./fs_shell /tmp/disk.img 2>/dev/null) || true
+            echo "$output" | grep -q "OK"
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: "Test: Mkdir and Ls"
+        id: mkdir-ls
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Mkdir and Ls
+          command: |
+            docker inspect fs --format='{{json .Config.Cmd}}' | grep -q "fs_shell" || \
+            docker inspect fs --format='{{json .Config.Entrypoint}}' | grep -q "fs_shell" || exit 1
+            output=$(printf "format\nmkdir /docs\nls /\n" | docker run -i fs ./fs_shell /tmp/disk.img 2>/dev/null) || true
+            echo "$output" | grep -q "docs"
+          timeout: 3
+          max-score: 4
+        if: always()
+
+      - name: "Test: Create and Ls"
+        id: create-ls
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Create and Ls
+          command: |
+            docker inspect fs --format='{{json .Config.Cmd}}' | grep -q "fs_shell" || \
+            docker inspect fs --format='{{json .Config.Entrypoint}}' | grep -q "fs_shell" || exit 1
+            output=$(printf "format\ncreate /readme.txt\nls /\n" | docker run -i fs ./fs_shell /tmp/disk.img 2>/dev/null) || true
+            echo "$output" | grep -q "readme.txt"
+          timeout: 3
+          max-score: 4
+        if: always()
+
+      - name: "Test: Nonexistent Path Returns Error"
+        id: nonexistent-error
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Nonexistent Path Returns Error
+          command: |
+            docker inspect fs --format='{{json .Config.Cmd}}' | grep -q "fs_shell" || \
+            docker inspect fs --format='{{json .Config.Entrypoint}}' | grep -q "fs_shell" || exit 1
+            output=$(printf "format\nls /nonexistent\n" | docker run -i fs ./fs_shell /tmp/disk.img 2>/dev/null) || true
+            echo "$output" | grep -q "ERR"
+          timeout: 3
+          max-score: 4
+        if: always()
+
+      - name: Autograding Reporter
+        uses: classroom-resources/autograding-grading-reporter@v1
+        with:
+          runners: format-mount,mkdir-ls,create-ls,nonexistent-error
+        env:
+          FORMAT-MOUNT_RESULTS: "${{steps.format-mount.outputs.result}}"
+          MKDIR-LS_RESULTS: "${{steps.mkdir-ls.outputs.result}}"
+          CREATE-LS_RESULTS: "${{steps.create-ls.outputs.result}}"
+          NONEXISTENT-ERROR_RESULTS: "${{steps.nonexistent-error.outputs.result}}"
+        if: always()

@@ -1,0 +1,115 @@
+name: Autograding Tests
+on:
+  - push
+  - workflow_dispatch
+
+permissions:
+  checks: write
+  actions: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  run-autograding-tests:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-classroom[bot]'
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Docker Image
+        run: docker build -t mysh .
+        continue-on-error: true
+
+      - name: Verify Shell Binary
+        run: |
+          docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+          docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || \
+          (echo "Docker image does not appear to run the mysh binary. Check your Dockerfile CMD." && exit 1)
+        continue-on-error: true
+
+      - name: "Test: External Command"
+        id: external-command
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: External Command
+          command: |
+            docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+            docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || exit 1
+            output=$(printf "echo hello\n" | docker run -i mysh 2>/dev/null) || true
+            echo "$output" | grep -q "hello"
+          timeout: 2
+          max-score: 4
+        if: always()
+
+      - name: "Test: pwd Built-In"
+        id: pwd-builtin
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: pwd Built-In
+          command: |
+            docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+            docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || exit 1
+            output=$(printf "pwd\n" | docker run -i mysh 2>/dev/null) || true
+            echo "$output" | grep -q "/"
+          timeout: 2
+          max-score: 2
+        if: always()
+
+      - name: "Test: cd Built-In"
+        id: cd-builtin
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: cd Built-In
+          command: |
+            docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+            docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || exit 1
+            output=$(printf "cd /tmp\npwd\n" | docker run -i mysh 2>/dev/null) || true
+            echo "$output" | grep -q "/tmp"
+          timeout: 2
+          max-score: 3
+        if: always()
+
+      - name: "Test: Unknown Command Error"
+        id: unknown-command-error
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Unknown Command Error
+          command: |
+            docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+            docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || exit 1
+            output=$(printf "notarealcmd999\n" | docker run -i mysh 2>&1) || true
+            echo "$output" | grep -qi "not found"
+          timeout: 2
+          max-score: 3
+        if: always()
+
+      - name: "Test: exit Built-In"
+        id: exit-builtin
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: exit Built-In
+          command: |
+            docker inspect mysh --format='{{json .Config.Cmd}}' | grep -q "mysh" || \
+            docker inspect mysh --format='{{json .Config.Entrypoint}}' | grep -q "mysh" || exit 1
+            echo "exit" | docker run -i mysh
+          timeout: 2
+          max-score: 3
+        if: always()
+
+      - name: Autograding Reporter
+        uses: classroom-resources/autograding-grading-reporter@v1
+        with:
+          runners: external-command,pwd-builtin,cd-builtin,unknown-command-error,exit-builtin
+        env:
+          EXTERNAL-COMMAND_RESULTS: "${{steps.external-command.outputs.result}}"
+          PWD-BUILTIN_RESULTS: "${{steps.pwd-builtin.outputs.result}}"
+          CD-BUILTIN_RESULTS: "${{steps.cd-builtin.outputs.result}}"
+          UNKNOWN-COMMAND-ERROR_RESULTS: "${{steps.unknown-command-error.outputs.result}}"
+          EXIT-BUILTIN_RESULTS: "${{steps.exit-builtin.outputs.result}}"
+        if: always()

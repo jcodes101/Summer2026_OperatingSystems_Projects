@@ -1,0 +1,111 @@
+name: Autograding Tests
+on:
+  - push
+  - workflow_dispatch
+
+permissions:
+  checks: write
+  actions: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  run-autograding-tests:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-classroom[bot]'
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Docker Image
+        run: docker build -t processor .
+        continue-on-error: true
+
+      - name: Verify Processor Binary
+        run: |
+          docker inspect processor --format='{{json .Config.Cmd}}' | grep -q "processor" || \
+          docker inspect processor --format='{{json .Config.Entrypoint}}' | grep -q "processor" || \
+          (echo "Docker image does not appear to run the processor binary. Check your Dockerfile CMD." && exit 1)
+        continue-on-error: true
+
+      - name: "Test: Log Format"
+        id: log-format
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Log Format
+          command: |
+            docker inspect processor --format='{{json .Config.Cmd}}' | grep -q "processor" || \
+            docker inspect processor --format='{{json .Config.Entrypoint}}' | grep -q "processor" || exit 1
+            rm -f tests/output/*.result 2>/dev/null || true
+            output=$(docker run --rm -v $(pwd)/tests:/data processor \
+              ./processor -t 2 -n 3 /data/input /data/output 2>/dev/null) || true
+            echo "$output" | grep -qE "\[thread-[0-9]+\].*words"
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: "Test: Word Count Accuracy"
+        id: word-count-accuracy
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Word Count Accuracy
+          command: |
+            docker inspect processor --format='{{json .Config.Cmd}}' | grep -q "processor" || \
+            docker inspect processor --format='{{json .Config.Entrypoint}}' | grep -q "processor" || exit 1
+            rm -f tests/output/*.result 2>/dev/null || true
+            output=$(docker run --rm -v $(pwd)/tests:/data processor \
+              ./processor -t 2 -n 3 /data/input /data/output 2>/dev/null) || true
+            echo "$output" | grep -q "hello.txt: 5 words" && \
+            echo "$output" | grep -q "count.txt: 3 words"
+          timeout: 3
+          max-score: 6
+        if: always()
+
+      - name: "Test: Output File Created"
+        id: output-file-created
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Output File Created
+          command: |
+            docker inspect processor --format='{{json .Config.Cmd}}' | grep -q "processor" || \
+            docker inspect processor --format='{{json .Config.Entrypoint}}' | grep -q "processor" || exit 1
+            rm -f tests/output/*.result 2>/dev/null || true
+            docker run --rm -v $(pwd)/tests:/data processor \
+              ./processor -t 2 -n 3 /data/input /data/output 2>/dev/null || true
+            [ -f tests/output/hello.txt.result ]
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: "Test: Multiple Thread IDs"
+        id: multiple-thread-ids
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Multiple Thread IDs
+          command: |
+            docker inspect processor --format='{{json .Config.Cmd}}' | grep -q "processor" || \
+            docker inspect processor --format='{{json .Config.Entrypoint}}' | grep -q "processor" || exit 1
+            rm -f tests/output/*.result 2>/dev/null || true
+            output=$(docker run --rm -v $(pwd)/tests:/data processor \
+              ./processor -t 2 -n 3 /data/input /data/output 2>/dev/null) || true
+            thread_count=$(echo "$output" | grep -oE "\[thread-[0-9]+\]" | sort -u | wc -l)
+            [ "$thread_count" -ge 2 ]
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: Autograding Reporter
+        uses: classroom-resources/autograding-grading-reporter@v1
+        with:
+          runners: log-format,word-count-accuracy,output-file-created,multiple-thread-ids
+        env:
+          LOG-FORMAT_RESULTS: "${{steps.log-format.outputs.result}}"
+          WORD-COUNT-ACCURACY_RESULTS: "${{steps.word-count-accuracy.outputs.result}}"
+          OUTPUT-FILE-CREATED_RESULTS: "${{steps.output-file-created.outputs.result}}"
+          MULTIPLE-THREAD-IDS_RESULTS: "${{steps.multiple-thread-ids.outputs.result}}"
+        if: always()

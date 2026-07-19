@@ -1,0 +1,2 @@
+# Exit code capture test
+1 ls /nonexistent_xyz_path

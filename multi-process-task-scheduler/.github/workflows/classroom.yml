@@ -1,0 +1,108 @@
+name: Autograding Tests
+on:
+  - push
+  - workflow_dispatch
+
+permissions:
+  checks: write
+  actions: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  run-autograding-tests:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-classroom[bot]'
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Docker Image
+        run: docker build -t scheduler .
+        continue-on-error: true
+
+      - name: Verify Scheduler Binary
+        run: |
+          docker inspect scheduler --format='{{json .Config.Cmd}}' | grep -q "scheduler" || \
+          docker inspect scheduler --format='{{json .Config.Entrypoint}}' | grep -q "scheduler" || \
+          (echo "Docker image does not appear to run the scheduler binary. Check your Dockerfile CMD." && exit 1)
+        continue-on-error: true
+
+      - name: "Test: Log Format"
+        id: log-format
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Log Format
+          command: |
+            docker inspect scheduler --format='{{json .Config.Cmd}}' | grep -q "scheduler" || \
+            docker inspect scheduler --format='{{json .Config.Entrypoint}}' | grep -q "scheduler" || exit 1
+            output=$(docker run --rm -v $(pwd)/tests:/tests scheduler /tests/tasks_priority.txt 2>/dev/null)
+            echo "$output" | grep -q "\[DONE\]" && \
+            echo "$output" | grep -q "priority:" && \
+            echo "$output" | grep -q "task:" && \
+            echo "$output" | grep -q "exit:"
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: "Test: Priority Ordering"
+        id: priority-ordering
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Priority Ordering
+          command: |
+            docker inspect scheduler --format='{{json .Config.Cmd}}' | grep -q "scheduler" || \
+            docker inspect scheduler --format='{{json .Config.Entrypoint}}' | grep -q "scheduler" || exit 1
+            output=$(docker run --rm -v $(pwd)/tests:/tests scheduler /tests/tasks_priority.txt 2>/dev/null)
+            line_p1=$(echo "$output" | grep -n "priority: 1" | head -1 | cut -d: -f1)
+            line_p2=$(echo "$output" | grep -n "priority: 2" | head -1 | cut -d: -f1)
+            line_p3=$(echo "$output" | grep -n "priority: 3" | head -1 | cut -d: -f1)
+            [ -n "$line_p1" ] && [ -n "$line_p2" ] && [ -n "$line_p3" ] && \
+            [ "$line_p1" -lt "$line_p2" ] && [ "$line_p2" -lt "$line_p3" ]
+          timeout: 3
+          max-score: 6
+        if: always()
+
+      - name: "Test: Exit Code Captured"
+        id: exit-code-captured
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Exit Code Captured
+          command: |
+            docker inspect scheduler --format='{{json .Config.Cmd}}' | grep -q "scheduler" || \
+            docker inspect scheduler --format='{{json .Config.Entrypoint}}' | grep -q "scheduler" || exit 1
+            output=$(docker run --rm -v $(pwd)/tests:/tests scheduler /tests/tasks_exitcode.txt 2>/dev/null)
+            echo "$output" | grep "\[DONE\]" | grep -vq "exit: 0"
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: "Test: Bad Command Exits 127"
+        id: bad-command-127
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Bad Command Exits 127
+          command: |
+            docker inspect scheduler --format='{{json .Config.Cmd}}' | grep -q "scheduler" || \
+            docker inspect scheduler --format='{{json .Config.Entrypoint}}' | grep -q "scheduler" || exit 1
+            output=$(docker run --rm -v $(pwd)/tests:/tests scheduler /tests/tasks_badcmd.txt 2>/dev/null)
+            echo "$output" | grep -q "exit: 127"
+          timeout: 3
+          max-score: 3
+        if: always()
+
+      - name: Autograding Reporter
+        uses: classroom-resources/autograding-grading-reporter@v1
+        with:
+          runners: log-format,priority-ordering,exit-code-captured,bad-command-127
+        env:
+          LOG-FORMAT_RESULTS: "${{steps.log-format.outputs.result}}"
+          PRIORITY-ORDERING_RESULTS: "${{steps.priority-ordering.outputs.result}}"
+          EXIT-CODE-CAPTURED_RESULTS: "${{steps.exit-code-captured.outputs.result}}"
+          BAD-COMMAND-127_RESULTS: "${{steps.bad-command-127.outputs.result}}"
+        if: always()

@@ -1,0 +1,19 @@
+# Leftover folder locked by the IDE during rename; use single-node-file-system instead
+project-5-checkpoint-jcodes101/
+
+# Build artifacts
+*.o
+*.out
+*.exe
+mysh
+scheduler
+processor
+test_client
+fs_shell
+disk.img
+
+# OS / editor
+.DS_Store
+Thumbs.db
+*.swp
+*~

@@ -1,0 +1,97 @@
+name: Autograding Tests
+on:
+  - push
+  - workflow_dispatch
+
+permissions:
+  checks: write
+  actions: read
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+jobs:
+  run-autograding-tests:
+    runs-on: ubuntu-latest
+    if: github.actor != 'github-classroom[bot]'
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build Docker Image
+        run: docker build -t allocator .
+        continue-on-error: true
+
+      - name: Verify Test Client Binary
+        run: |
+          docker inspect allocator --format='{{json .Config.Cmd}}' | grep -q "test_client" || \
+          docker inspect allocator --format='{{json .Config.Entrypoint}}' | grep -q "test_client" || \
+          (echo "Docker image does not appear to run the test_client binary. Check your Dockerfile CMD." && exit 1)
+        continue-on-error: true
+
+      - name: "Test: Basic Allocation"
+        id: basic-allocation
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Basic Allocation
+          command: |
+            docker inspect allocator --format='{{json .Config.Cmd}}' | grep -q "test_client" || \
+            docker inspect allocator --format='{{json .Config.Entrypoint}}' | grep -q "test_client" || exit 1
+            docker run --rm allocator ./test_client basic
+          timeout: 2
+          max-score: 5
+        if: always()
+
+      - name: "Test: Alignment"
+        id: alignment
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Alignment
+          command: |
+            docker inspect allocator --format='{{json .Config.Cmd}}' | grep -q "test_client" || \
+            docker inspect allocator --format='{{json .Config.Entrypoint}}' | grep -q "test_client" || exit 1
+            docker run --rm allocator ./test_client align
+          timeout: 2
+          max-score: 2
+        if: always()
+
+      - name: "Test: Free and Reuse"
+        id: free-and-reuse
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Free and Reuse
+          command: |
+            docker inspect allocator --format='{{json .Config.Cmd}}' | grep -q "test_client" || \
+            docker inspect allocator --format='{{json .Config.Entrypoint}}' | grep -q "test_client" || exit 1
+            docker run --rm allocator ./test_client reuse
+          timeout: 2
+          max-score: 5
+        if: always()
+
+      - name: "Test: Oversized Returns NULL"
+        id: oversized-null
+        uses: classroom-resources/autograding-command-grader@v1
+        with:
+          test-name: Oversized Returns NULL
+          command: |
+            docker inspect allocator --format='{{json .Config.Cmd}}' | grep -q "test_client" || \
+            docker inspect allocator --format='{{json .Config.Entrypoint}}' | grep -q "test_client" || exit 1
+            docker run --rm allocator ./test_client full
+          timeout: 2
+          max-score: 3
+        if: always()
+
+      - name: Autograding Reporter
+        uses: classroom-resources/autograding-grading-reporter@v1
+        with:
+          runners: basic-allocation,alignment,free-and-reuse,oversized-null
+        env:
+          BASIC-ALLOCATION_RESULTS: "${{steps.basic-allocation.outputs.result}}"
+          ALIGNMENT_RESULTS: "${{steps.alignment.outputs.result}}"
+          FREE-AND-REUSE_RESULTS: "${{steps.free-and-reuse.outputs.result}}"
+          OVERSIZED-NULL_RESULTS: "${{steps.oversized-null.outputs.result}}"
+        if: always()

@@ -1,0 +1,2 @@
+# Bad command test - execvp should fail with exit code 127
+1 notarealcommand_xyz_abc

@@ -1,0 +1,34 @@
+services:
+  generator:
+    build:
+      # TODO: Set the build context to the generator directory
+      context: ./generator
+    volumes:
+      # TODO: Mount the shared named volume at /data/input inside this container
+      - shared-data:/data/input
+
+  processor:
+    build:
+      # TODO: Set the build context to the project root
+      context: .
+    volumes:
+      # TODO: Mount the shared named volume at /data/input for reading input files
+      - shared-data:/data/input
+      # TODO: Mount a local output directory at /data/output for result files
+      - ./tests/output:/data/output
+    command:
+      # TODO: Set the command to run your processor
+      # Format: ["./processor", "-t", "<N>", "-n", "<N>", "/data/input", "/data/output"]
+      - "./processor"
+      - "-t"
+      - "4"
+      - "-n"
+      - "5"
+      - "/data/input"
+      - "/data/output"
+    depends_on:
+      - generator
+
+# TODO: Define the shared named volume used by both services
+volumes:
+  shared-data:

@@ -1,0 +1,4 @@
+# Priority ordering test
+3 echo third
+1 echo first
+2 echo second
